@@ -14,7 +14,6 @@ from PyQt5.QtGui import QColor
 from core.predictor import PhishingPredictor
 
 
-# ── Runs ML prediction in background so UI never freezes ──────────────────────
 class AnalyzeWorker(QThread):
     result_ready = pyqtSignal(dict)
     error        = pyqtSignal(str)
@@ -31,7 +30,6 @@ class AnalyzeWorker(QThread):
             self.error.emit(str(e))
 
 
-# ── Small uppercase gray label ────────────────────────────────────────────────
 class SectionLabel(QLabel):
     def __init__(self, text):
         super().__init__(text.upper())
@@ -40,14 +38,10 @@ class SectionLabel(QLabel):
         )
 
 
-# ── Dark rounded card container ───────────────────────────────────────────────
 class Card(QFrame):
     def __init__(self):
         super().__init__()
         self.setFrameShape(QFrame.StyledPanel)
-        self.setStyleSheet(
-            "Card { background:#1e1e1e; border:1px solid #2e2e2e; border-radius:10px; }"
-        )
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(16, 14, 16, 14)
         self._layout.setSpacing(8)
@@ -56,17 +50,12 @@ class Card(QFrame):
         return self._layout
 
 
-# ── Small metric box (verdict / rf prob / xgb prob) ──────────────────────────
 class MetricBox(QFrame):
     def __init__(self, label, value="—", color="#555"):
         super().__init__()
-        self.setStyleSheet(
-            "MetricBox { background:#252525; border:1px solid #2e2e2e; border-radius:8px; }"
-        )
         v = QVBoxLayout(self)
         v.setContentsMargins(12, 10, 12, 10)
         v.setSpacing(2)
-
         lbl = QLabel(label.upper())
         lbl.setStyleSheet(
             "color:#555; font-size:10px; font-weight:600; letter-spacing:1px;"
@@ -85,7 +74,6 @@ class MetricBox(QFrame):
         )
 
 
-# ── Main application window ───────────────────────────────────────────────────
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -96,14 +84,17 @@ class MainWindow(QMainWindow):
         self.predictor = None
         self.worker    = None
         self.history   = []
+        self._is_dark  = True
 
         self._apply_stylesheet()
         self._build_ui()
         self._load_model()
 
-    # ─────────────────────────────────────────────────────────────────────────
     def _apply_stylesheet(self):
-        self.setStyleSheet("""
+        self.setStyleSheet(self._dark_stylesheet())
+
+    def _dark_stylesheet(self):
+        return """
             QMainWindow, QWidget {
                 background-color: #141414;
                 color: #e0e0e0;
@@ -135,6 +126,12 @@ class MainWindow(QMainWindow):
                 border: 1px solid #2e2e2e;
             }
             QPushButton#btn_clear:hover { background: #1e1e1e; color: #bbb; }
+            QPushButton#btn_theme {
+                background: #2a2a2a; color: #aaa;
+                border: 1px solid #3a3a3a;
+                padding: 6px 14px;
+            }
+            QPushButton#btn_theme:hover { background: #333; color: #fff; }
             QProgressBar {
                 background: #2a2a2a; border: none;
                 border-radius: 5px; height: 8px;
@@ -164,9 +161,98 @@ class MainWindow(QMainWindow):
                 background: #0e0e0e; color: #555; font-size: 12px;
                 border-top: 1px solid #1e1e1e;
             }
-        """)
+            Card {
+                background: #1e1e1e;
+                border: 1px solid #2e2e2e;
+                border-radius: 10px;
+            }
+            MetricBox {
+                background: #252525;
+                border: 1px solid #2e2e2e;
+                border-radius: 8px;
+            }
+        """
 
-    # ─────────────────────────────────────────────────────────────────────────
+    def _light_stylesheet(self):
+        return """
+            QMainWindow, QWidget {
+                background-color: #f5f5f5;
+                color: #1a1a1a;
+                font-family: 'Segoe UI', Arial, sans-serif;
+                font-size: 14px;
+            }
+            QLineEdit {
+                background: #ffffff;
+                border: 1px solid #d0d0d0;
+                border-radius: 8px;
+                padding: 10px 14px;
+                color: #1a1a1a;
+                font-size: 14px;
+            }
+            QLineEdit:focus { border: 1px solid #3a86ff; }
+            QPushButton {
+                border-radius: 8px;
+                padding: 10px 22px;
+                font-size: 14px;
+                font-weight: 500;
+            }
+            QPushButton#btn_analyze {
+                background: #3a86ff; color: white; border: none;
+            }
+            QPushButton#btn_analyze:hover   { background: #2d6ed6; }
+            QPushButton#btn_analyze:disabled { background: #cccccc; color: #999; }
+            QPushButton#btn_clear {
+                background: transparent; color: #666;
+                border: 1px solid #d0d0d0;
+            }
+            QPushButton#btn_clear:hover { background: #eeeeee; color: #333; }
+            QPushButton#btn_theme {
+                background: #e8e8e8; color: #444;
+                border: 1px solid #d0d0d0;
+                padding: 6px 14px;
+            }
+            QPushButton#btn_theme:hover { background: #ddd; color: #111; }
+            QProgressBar {
+                background: #e0e0e0; border: none;
+                border-radius: 5px; height: 8px;
+            }
+            QProgressBar::chunk { border-radius: 5px; }
+            QTableWidget {
+                background: transparent; border: none;
+                gridline-color: #e0e0e0;
+                color: #1a1a1a; font-size: 13px;
+            }
+            QTableWidget::item {
+                padding: 6px 8px;
+                border-bottom: 1px solid #eeeeee;
+            }
+            QTableWidget::item:selected { background: #dbeafe; }
+            QHeaderView::section {
+                background: #eeeeee; color: #888; border: none;
+                padding: 6px 8px; font-size: 11px; font-weight: 600;
+            }
+            QScrollBar:vertical {
+                background: #f0f0f0; width: 8px; border-radius: 4px;
+            }
+            QScrollBar::handle:vertical {
+                background: #cccccc; border-radius: 4px;
+            }
+            QStatusBar {
+                background: #ececec; color: #888; font-size: 12px;
+                border-top: 1px solid #d0d0d0;
+            }
+            Card {
+                background: #ffffff;
+                border: 1px solid #e0e0e0;
+                border-radius: 10px;
+            }
+            MetricBox {
+                background: #f0f0f0;
+                border: 1px solid #e0e0e0;
+                border-radius: 8px;
+            }
+        """
+
     def _build_ui(self):
         root = QWidget()
         self.setCentralWidget(root)
@@ -174,64 +260,65 @@ class MainWindow(QMainWindow):
         main.setContentsMargins(20, 20, 20, 12)
         main.setSpacing(14)
 
-        # ── Title ──────────────────────────────────────────────────────────
-        title = QLabel("PhishGuard")
-        title.setStyleSheet(
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        self.title_label = QLabel("PhishGuard")
+        self.title_label.setStyleSheet(
             "font-size:22px; font-weight:700; color:#ffffff;"
         )
+        self.btn_theme = QPushButton("Light Mode")
+        self.btn_theme.setObjectName("btn_theme")
+        self.btn_theme.setFixedWidth(110)
+        self.btn_theme.setFixedHeight(34)
+        self.btn_theme.clicked.connect(self._toggle_theme)
+        title_row.addWidget(self.title_label)
+        title_row.addStretch()
+        title_row.addWidget(self.btn_theme)
+        main.addLayout(title_row)
+
         sub = QLabel(
             "RF (n=300, depth=20)  +  XGBoost (n=400, lr=0.05)  "
             "\u00b7  SMOTE  \u00b7  SelectKBest k=6  \u00b7  Avg probability ensemble"
         )
         sub.setStyleSheet("font-size:12px; color:#555; margin-top:-6px;")
-        main.addWidget(title)
         main.addWidget(sub)
 
-        # ── URL Input Card ─────────────────────────────────────────────────
         inp = Card()
         inp.layout().addWidget(SectionLabel("URL to analyze"))
         url_row = QHBoxLayout()
         url_row.setSpacing(10)
-
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText(
             "Paste URL  e.g.  http://paypa1-secure-login.xyz/account"
         )
         self.url_input.returnPressed.connect(self._on_analyze)
-
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.setObjectName("btn_clear")
         self.btn_clear.setFixedWidth(80)
         self.btn_clear.clicked.connect(self._on_clear)
-
         self.btn_analyze = QPushButton("Analyze")
         self.btn_analyze.setObjectName("btn_analyze")
         self.btn_analyze.setFixedWidth(110)
         self.btn_analyze.clicked.connect(self._on_analyze)
-
         url_row.addWidget(self.url_input)
         url_row.addWidget(self.btn_clear)
         url_row.addWidget(self.btn_analyze)
         inp.layout().addLayout(url_row)
         main.addWidget(inp)
 
-        # ── Metric Boxes Row ───────────────────────────────────────────────
         met_card = Card()
         met_card.layout().addWidget(SectionLabel("Ensemble result"))
         met_row = QHBoxLayout()
         met_row.setSpacing(10)
-
-        self.box_verdict = MetricBox("Verdict",       "\u2014", "#555")
-        self.box_rf      = MetricBox("RF prob",       "\u2014", "#555")
-        self.box_xgb     = MetricBox("XGB prob",      "\u2014", "#555")
-        self.box_ens     = MetricBox("Ensemble prob",  "\u2014", "#555")
-
+        self.box_verdict = MetricBox("Verdict",      "\u2014", "#555")
+        self.box_rf      = MetricBox("RF prob",      "\u2014", "#555")
+        self.box_xgb     = MetricBox("XGB prob",     "\u2014", "#555")
+        self.box_ens     = MetricBox("Ensemble prob", "\u2014", "#555")
         met_row.addWidget(self.box_verdict)
         met_row.addWidget(self.box_rf)
         met_row.addWidget(self.box_xgb)
         met_row.addWidget(self.box_ens)
         met_card.layout().addLayout(met_row)
-
         met_card.layout().addWidget(SectionLabel("Confidence"))
         self.conf_bar = QProgressBar()
         self.conf_bar.setRange(0, 100)
@@ -241,11 +328,9 @@ class MainWindow(QMainWindow):
         met_card.layout().addWidget(self.conf_bar)
         main.addWidget(met_card)
 
-        # ── Bottom Row: Flags + Raw Features ──────────────────────────────
         bot_row = QHBoxLayout()
         bot_row.setSpacing(14)
 
-        # Feature flags table
         fl_card = Card()
         fl_card.layout().addWidget(SectionLabel("URL feature flags"))
         self.flags_table = QTableWidget(0, 3)
@@ -262,7 +347,6 @@ class MainWindow(QMainWindow):
         fl_card.layout().addWidget(self.flags_table)
         bot_row.addWidget(fl_card)
 
-        # Raw features table (all 8, blue = selected by SelectKBest)
         raw_card = Card()
         raw_card.layout().addWidget(SectionLabel("All 8 extracted features  (blue = selected)"))
         self.raw_table = QTableWidget(0, 2)
@@ -278,7 +362,6 @@ class MainWindow(QMainWindow):
         bot_row.addWidget(raw_card)
         main.addLayout(bot_row)
 
-        # ── History Table ──────────────────────────────────────────────────
         hist_card = Card()
         h_hdr = QHBoxLayout()
         h_hdr.addWidget(SectionLabel("Session history"))
@@ -287,11 +370,8 @@ class MainWindow(QMainWindow):
         h_hdr.addStretch()
         h_hdr.addWidget(self.hist_count)
         hist_card.layout().addLayout(h_hdr)
-
         self.history_table = QTableWidget(0, 4)
-        self.history_table.setHorizontalHeaderLabels(
-            ["URL", "Result", "RF %", "XGB %"]
-        )
+        self.history_table.setHorizontalHeaderLabels(["URL", "Result", "RF %", "XGB %"])
         self.history_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.history_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Fixed)
         self.history_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Fixed)
@@ -306,12 +386,10 @@ class MainWindow(QMainWindow):
         hist_card.layout().addWidget(self.history_table)
         main.addWidget(hist_card)
 
-        # ── Status Bar ─────────────────────────────────────────────────────
         self.status = QStatusBar()
         self.setStatusBar(self.status)
         self.status.showMessage("Ready \u2014 paste a URL and click Analyze")
 
-    # ─────────────────────────────────────────────────────────────────────────
     def _load_model(self):
         try:
             self.predictor = PhishingPredictor()
@@ -330,7 +408,21 @@ class MainWindow(QMainWindow):
             )
             self.btn_analyze.setEnabled(False)
 
-    # ─────────────────────────────────────────────────────────────────────────
+    def _toggle_theme(self):
+        self._is_dark = not self._is_dark
+        if self._is_dark:
+            self.setStyleSheet(self._dark_stylesheet())
+            self.btn_theme.setText("Light Mode")
+            self.title_label.setStyleSheet(
+                "font-size:22px; font-weight:700; color:#ffffff;"
+            )
+        else:
+            self.setStyleSheet(self._light_stylesheet())
+            self.btn_theme.setText("Dark Mode")
+            self.title_label.setStyleSheet(
+                "font-size:22px; font-weight:700; color:#1a1a1a;"
+            )
+
     def _on_clear(self):
         self.url_input.clear()
         self.url_input.setFocus()
@@ -350,33 +442,25 @@ class MainWindow(QMainWindow):
         self.worker.error.connect(self._on_error)
         self.worker.start()
 
-    # ─────────────────────────────────────────────────────────────────────────
     def _on_result(self, r: dict):
         self.btn_analyze.setEnabled(True)
         self.btn_analyze.setText("Analyze")
-
         is_phish   = r["is_phishing"]
         confidence = r["confidence"]
         rf_p       = r["rf_prob"]
         xgb_p      = r["xgb_prob"]
         ens_p      = r["final_prob"]
         url        = r["url"]
-
-        # Update metric boxes
         v_color = "#ff4d4d" if is_phish else "#4caf7d"
         self.box_verdict.update("Phishing" if is_phish else "Legitimate", v_color)
-        self.box_rf.update(f"{rf_p:.1f}%",  "#e0e0e0")
+        self.box_rf.update(f"{rf_p:.1f}%",   "#e0e0e0")
         self.box_xgb.update(f"{xgb_p:.1f}%", "#e0e0e0")
         self.box_ens.update(f"{ens_p:.1f}%", v_color)
-
-        # Update confidence bar color
         chunk = "#e24b4a" if is_phish else "#4caf7d"
         self.conf_bar.setStyleSheet(
             f"QProgressBar::chunk {{ background:{chunk}; border-radius:5px; }}"
         )
         self.conf_bar.setValue(int(confidence))
-
-        # Fill flags table
         flags = r["flags"]
         self.flags_table.setRowCount(len(flags))
         for row, (feat, status, val) in enumerate(flags):
@@ -387,8 +471,6 @@ class MainWindow(QMainWindow):
             )
             self.flags_table.setItem(row, 1, si)
             self.flags_table.setItem(row, 2, QTableWidgetItem(val))
-
-        # Fill raw features table (blue = selected by SelectKBest)
         feat_dict = r["raw_features"]
         selected  = set(r.get("selected_features", []))
         self.raw_table.setRowCount(len(feat_dict))
@@ -400,8 +482,6 @@ class MainWindow(QMainWindow):
                 v_item.setForeground(QColor("#3a86ff"))
             self.raw_table.setItem(row, 0, n_item)
             self.raw_table.setItem(row, 1, v_item)
-
-        # Add to history
         self.history.insert(0, r)
         self.history_table.insertRow(0)
         url_short = (url[:52] + "\u2026") if len(url) > 53 else url
@@ -412,13 +492,11 @@ class MainWindow(QMainWindow):
         self.history_table.setItem(0, 2, QTableWidgetItem(f"{rf_p:.1f}%"))
         self.history_table.setItem(0, 3, QTableWidgetItem(f"{xgb_p:.1f}%"))
         self.hist_count.setText(f"{len(self.history)} checks")
-
         self.status.showMessage(
             f"Done \u2014 {'Phishing' if is_phish else 'Legitimate'}  "
             f"RF:{rf_p:.1f}%  XGB:{xgb_p:.1f}%  Ensemble:{ens_p:.1f}%"
         )
 
-    # ─────────────────────────────────────────────────────────────────────────
     def _on_error(self, msg: str):
         self.btn_analyze.setEnabled(True)
         self.btn_analyze.setText("Analyze")

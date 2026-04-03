@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QProgressBar,
     QTableWidget, QTableWidgetItem, QHeaderView,
-    QFrame, QMessageBox, QStatusBar
+    QFrame, QMessageBox, QStatusBar, QFileDialog
 )
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtGui import QColor
@@ -14,6 +14,7 @@ from PyQt5.QtGui import QColor
 from core.predictor import PhishingPredictor
 
 
+# ── Single URL background worker ──────────────────────────────────────────────
 class AnalyzeWorker(QThread):
     result_ready = pyqtSignal(dict)
     error        = pyqtSignal(str)
@@ -30,6 +31,39 @@ class AnalyzeWorker(QThread):
             self.error.emit(str(e))
 
 
+# ── Bulk scan background worker ───────────────────────────────────────────────
+class BulkScanWorker(QThread):
+    url_done  = pyqtSignal(str, dict)
+    url_error = pyqtSignal(str, str)
+    progress  = pyqtSignal(int, int)
+    all_done  = pyqtSignal(int, int)
+
+    def __init__(self, predictor, urls):
+        super().__init__()
+        self.predictor = predictor
+        self.urls      = urls
+
+    def run(self):
+        phishing_count = 0
+        legit_count    = 0
+        total          = len(self.urls)
+
+        for i, url in enumerate(self.urls):
+            try:
+                result = self.predictor.predict(url)
+                self.url_done.emit(url, result)
+                if result["is_phishing"]:
+                    phishing_count += 1
+                else:
+                    legit_count += 1
+            except Exception as e:
+                self.url_error.emit(url, str(e))
+            self.progress.emit(i + 1, total)
+
+        self.all_done.emit(phishing_count, legit_count)
+
+
+# ── Small uppercase section label ─────────────────────────────────────────────
 class SectionLabel(QLabel):
     def __init__(self, text):
         super().__init__(text.upper())
@@ -38,6 +72,7 @@ class SectionLabel(QLabel):
         )
 
 
+# ── Dark rounded card container ───────────────────────────────────────────────
 class Card(QFrame):
     def __init__(self):
         super().__init__()
@@ -50,6 +85,7 @@ class Card(QFrame):
         return self._layout
 
 
+# ── Small metric box ──────────────────────────────────────────────────────────
 class MetricBox(QFrame):
     def __init__(self, label, value="—", color="#555"):
         super().__init__()
@@ -74,6 +110,7 @@ class MetricBox(QFrame):
         )
 
 
+# ── Main window ───────────────────────────────────────────────────────────────
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -81,15 +118,17 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("PhishGuard — RF + XGBoost Ensemble")
         self.setMinimumSize(900, 740)
         self.resize(1000, 820)
-        self.predictor = None
-        self.worker    = None
-        self.history   = []
-        self._is_dark  = True
+        self.predictor   = None
+        self.worker      = None
+        self.bulk_worker = None
+        self.history     = []
+        self._is_dark    = True
 
         self._apply_stylesheet()
         self._build_ui()
         self._load_model()
 
+    # ── Stylesheets ───────────────────────────────────────────────────────────
     def _apply_stylesheet(self):
         self.setStyleSheet(self._dark_stylesheet())
 
@@ -119,7 +158,7 @@ class MainWindow(QMainWindow):
             QPushButton#btn_analyze {
                 background: #3a86ff; color: white; border: none;
             }
-            QPushButton#btn_analyze:hover   { background: #2d6ed6; }
+            QPushButton#btn_analyze:hover    { background: #2d6ed6; }
             QPushButton#btn_analyze:disabled { background: #2a2a2a; color: #555; }
             QPushButton#btn_clear {
                 background: transparent; color: #888;
@@ -132,6 +171,12 @@ class MainWindow(QMainWindow):
                 padding: 6px 14px;
             }
             QPushButton#btn_theme:hover { background: #333; color: #fff; }
+            QPushButton#btn_bulk {
+                background: #1e1e1e; color: #aaa;
+                border: 1px solid #3a3a3a;
+            }
+            QPushButton#btn_bulk:hover    { background: #2a2a2a; color: #fff; }
+            QPushButton#btn_bulk:disabled { background: #1a1a1a; color: #444; }
             QProgressBar {
                 background: #2a2a2a; border: none;
                 border-radius: 5px; height: 8px;
@@ -199,7 +244,7 @@ class MainWindow(QMainWindow):
             QPushButton#btn_analyze {
                 background: #3a86ff; color: white; border: none;
             }
-            QPushButton#btn_analyze:hover   { background: #2d6ed6; }
+            QPushButton#btn_analyze:hover    { background: #2d6ed6; }
             QPushButton#btn_analyze:disabled { background: #cccccc; color: #999; }
             QPushButton#btn_clear {
                 background: transparent; color: #666;
@@ -212,6 +257,12 @@ class MainWindow(QMainWindow):
                 padding: 6px 14px;
             }
             QPushButton#btn_theme:hover { background: #ddd; color: #111; }
+            QPushButton#btn_bulk {
+                background: #eeeeee; color: #555;
+                border: 1px solid #d0d0d0;
+            }
+            QPushButton#btn_bulk:hover    { background: #e0e0e0; color: #111; }
+            QPushButton#btn_bulk:disabled { background: #f5f5f5; color: #bbb; }
             QProgressBar {
                 background: #e0e0e0; border: none;
                 border-radius: 5px; height: 8px;
@@ -253,6 +304,7 @@ class MainWindow(QMainWindow):
             }
         """
 
+    # ── Build UI ──────────────────────────────────────────────────────────────
     def _build_ui(self):
         root = QWidget()
         self.setCentralWidget(root)
@@ -260,6 +312,7 @@ class MainWindow(QMainWindow):
         main.setContentsMargins(20, 20, 20, 12)
         main.setSpacing(14)
 
+        # Title row
         title_row = QHBoxLayout()
         title_row.setSpacing(10)
         self.title_label = QLabel("PhishGuard")
@@ -283,37 +336,60 @@ class MainWindow(QMainWindow):
         sub.setStyleSheet("font-size:12px; color:#555; margin-top:-6px;")
         main.addWidget(sub)
 
+        # URL input card
         inp = Card()
         inp.layout().addWidget(SectionLabel("URL to analyze"))
         url_row = QHBoxLayout()
         url_row.setSpacing(10)
+
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText(
             "Paste URL  e.g.  http://paypa1-secure-login.xyz/account"
         )
         self.url_input.returnPressed.connect(self._on_analyze)
+
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.setObjectName("btn_clear")
         self.btn_clear.setFixedWidth(80)
         self.btn_clear.clicked.connect(self._on_clear)
+
         self.btn_analyze = QPushButton("Analyze")
         self.btn_analyze.setObjectName("btn_analyze")
         self.btn_analyze.setFixedWidth(110)
         self.btn_analyze.clicked.connect(self._on_analyze)
+
+        self.btn_bulk = QPushButton("Bulk Scan")
+        self.btn_bulk.setObjectName("btn_bulk")
+        self.btn_bulk.setFixedWidth(110)
+        self.btn_bulk.clicked.connect(self._on_bulk_scan)
+
         url_row.addWidget(self.url_input)
         url_row.addWidget(self.btn_clear)
         url_row.addWidget(self.btn_analyze)
+        url_row.addWidget(self.btn_bulk)
         inp.layout().addLayout(url_row)
+
+        # Bulk progress bar — hidden until bulk scan starts
+        self.bulk_bar = QProgressBar()
+        self.bulk_bar.setRange(0, 100)
+        self.bulk_bar.setValue(0)
+        self.bulk_bar.setTextVisible(True)
+        self.bulk_bar.setFormat("Scanning %v of %m URLs...")
+        self.bulk_bar.setFixedHeight(10)
+        self.bulk_bar.hide()
+        inp.layout().addWidget(self.bulk_bar)
+
         main.addWidget(inp)
 
+        # Metric boxes
         met_card = Card()
         met_card.layout().addWidget(SectionLabel("Ensemble result"))
         met_row = QHBoxLayout()
         met_row.setSpacing(10)
-        self.box_verdict = MetricBox("Verdict",      "\u2014", "#555")
-        self.box_rf      = MetricBox("RF prob",      "\u2014", "#555")
-        self.box_xgb     = MetricBox("XGB prob",     "\u2014", "#555")
-        self.box_ens     = MetricBox("Ensemble prob", "\u2014", "#555")
+        self.box_verdict = MetricBox("Verdict",       "\u2014", "#555")
+        self.box_rf      = MetricBox("RF prob",       "\u2014", "#555")
+        self.box_xgb     = MetricBox("XGB prob",      "\u2014", "#555")
+        self.box_ens     = MetricBox("Ensemble prob",  "\u2014", "#555")
         met_row.addWidget(self.box_verdict)
         met_row.addWidget(self.box_rf)
         met_row.addWidget(self.box_xgb)
@@ -328,6 +404,7 @@ class MainWindow(QMainWindow):
         met_card.layout().addWidget(self.conf_bar)
         main.addWidget(met_card)
 
+        # Bottom row: flags + raw features
         bot_row = QHBoxLayout()
         bot_row.setSpacing(14)
 
@@ -362,6 +439,7 @@ class MainWindow(QMainWindow):
         bot_row.addWidget(raw_card)
         main.addLayout(bot_row)
 
+        # History table
         hist_card = Card()
         h_hdr = QHBoxLayout()
         h_hdr.addWidget(SectionLabel("Session history"))
@@ -390,6 +468,7 @@ class MainWindow(QMainWindow):
         self.setStatusBar(self.status)
         self.status.showMessage("Ready \u2014 paste a URL and click Analyze")
 
+    # ── Load model ────────────────────────────────────────────────────────────
     def _load_model(self):
         try:
             self.predictor = PhishingPredictor()
@@ -407,7 +486,9 @@ class MainWindow(QMainWindow):
                          "3. Restart this app"
             )
             self.btn_analyze.setEnabled(False)
+            self.btn_bulk.setEnabled(False)
 
+    # ── Theme toggle ──────────────────────────────────────────────────────────
     def _toggle_theme(self):
         self._is_dark = not self._is_dark
         if self._is_dark:
@@ -423,6 +504,7 @@ class MainWindow(QMainWindow):
                 "font-size:22px; font-weight:700; color:#1a1a1a;"
             )
 
+    # ── Single URL analyze ────────────────────────────────────────────────────
     def _on_clear(self):
         self.url_input.clear()
         self.url_input.setFocus()
@@ -502,3 +584,92 @@ class MainWindow(QMainWindow):
         self.btn_analyze.setText("Analyze")
         self.status.showMessage(f"Error: {msg}")
         QMessageBox.critical(self, "Error", msg)
+
+    # ── Bulk scan ─────────────────────────────────────────────────────────────
+    def _on_bulk_scan(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Select URL list file", "", "Text files (*.txt)"
+        )
+        if not file_path:
+            return
+
+        with open(file_path, "r") as f:
+            lines = f.readlines()
+
+        urls = [line.strip() for line in lines if line.strip()]
+
+        if not urls:
+            QMessageBox.warning(
+                self, "Empty File",
+                "No URLs found.\nMake sure each URL is on its own line."
+            )
+            return
+
+        confirm = QMessageBox.question(
+            self, "Start Bulk Scan",
+            f"Found {len(urls)} URLs.\nStart scanning now?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if confirm != QMessageBox.Yes:
+            return
+
+        self.btn_analyze.setEnabled(False)
+        self.btn_bulk.setEnabled(False)
+        self.btn_bulk.setText("Scanning...")
+        self.bulk_bar.setRange(0, len(urls))
+        self.bulk_bar.setValue(0)
+        self.bulk_bar.show()
+        self.status.showMessage(f"Bulk scan started — {len(urls)} URLs...")
+
+        self.bulk_worker = BulkScanWorker(self.predictor, urls)
+        self.bulk_worker.url_done.connect(self._on_bulk_url_done)
+        self.bulk_worker.url_error.connect(self._on_bulk_url_error)
+        self.bulk_worker.progress.connect(self._on_bulk_progress)
+        self.bulk_worker.all_done.connect(self._on_bulk_all_done)
+        self.bulk_worker.start()
+
+    def _on_bulk_progress(self, completed, total):
+        self.bulk_bar.setValue(completed)
+        self.status.showMessage(f"Scanning... {completed}/{total} URLs done")
+
+    def _on_bulk_url_done(self, url, result):
+        is_phish = result["is_phishing"]
+        rf_p     = result["rf_prob"]
+        xgb_p    = result["xgb_prob"]
+        self.history.insert(0, result)
+        self.history_table.insertRow(0)
+        url_short = (url[:52] + "\u2026") if len(url) > 53 else url
+        self.history_table.setItem(0, 0, QTableWidgetItem(url_short))
+        ri = QTableWidgetItem("  Phishing" if is_phish else "  Legitimate")
+        ri.setForeground(QColor("#ff4d4d") if is_phish else QColor("#4caf7d"))
+        self.history_table.setItem(0, 1, ri)
+        self.history_table.setItem(0, 2, QTableWidgetItem(f"{rf_p:.1f}%"))
+        self.history_table.setItem(0, 3, QTableWidgetItem(f"{xgb_p:.1f}%"))
+        self.hist_count.setText(f"{len(self.history)} checks")
+
+    def _on_bulk_url_error(self, url, error):
+        self.history_table.insertRow(0)
+        url_short = (url[:52] + "\u2026") if len(url) > 53 else url
+        self.history_table.setItem(0, 0, QTableWidgetItem(url_short))
+        err_item = QTableWidgetItem("  Error")
+        err_item.setForeground(QColor("#ff9900"))
+        self.history_table.setItem(0, 1, err_item)
+        self.history_table.setItem(0, 2, QTableWidgetItem("—"))
+        self.history_table.setItem(0, 3, QTableWidgetItem("—"))
+
+    def _on_bulk_all_done(self, phishing_count, legit_count):
+        total = phishing_count + legit_count
+        self.btn_analyze.setEnabled(True)
+        self.btn_bulk.setEnabled(True)
+        self.btn_bulk.setText("Bulk Scan")
+        self.bulk_bar.hide()
+        QMessageBox.information(
+            self, "Bulk Scan Complete",
+            f"Scanned {total} URLs\n\n"
+            f"Phishing detected : {phishing_count}\n"
+            f"Legitimate        : {legit_count}"
+        )
+        self.status.showMessage(
+            f"Bulk scan done \u2014 {phishing_count} phishing, "
+            f"{legit_count} legitimate out of {total} URLs"
+        )

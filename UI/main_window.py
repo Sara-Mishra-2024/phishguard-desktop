@@ -115,7 +115,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("PhishGuard — RF + XGBoost Ensemble")
+        self.setWindowTitle("PhishGuard")
         self.setMinimumSize(900, 740)
         self.resize(1000, 820)
         self.predictor   = None
@@ -329,12 +329,7 @@ class MainWindow(QMainWindow):
         title_row.addWidget(self.btn_theme)
         main.addLayout(title_row)
 
-        sub = QLabel(
-            "RF (n=300, depth=20)  +  XGBoost (n=400, lr=0.05)  "
-            "\u00b7  SMOTE  \u00b7  SelectKBest k=6  \u00b7  Avg probability ensemble"
-        )
-        sub.setStyleSheet("font-size:12px; color:#555; margin-top:-6px;")
-        main.addWidget(sub)
+
 
         # URL input card
         inp = Card()
